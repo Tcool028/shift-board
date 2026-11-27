@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ShiftBoard</title>
+<style>
+:root{--bg:#f4f6f5;--card:#fff;--text:#16211c;--muted:#66736c;--line:#dde4e0;--acc:#1f7a4d;--soft:#e3f3ea;--red:#c0392b;--amb:#b7791f;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#101613;--card:#18211c;--text:#e8efeb;--muted:#9aa8a0;--line:#2a3730;--acc:#3fb77a;--soft:#1c3328;--red:#e8705f;--amb:#e0a84a;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.wrap{max-width:760px;margin:0 auto;padding:14px}
+h1{font-size:20px;margin:0}h2{font-size:15px;margin:0 0 8px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.stat{background:var(--soft);border-radius:10px;padding:10px;text-align:center}.stat b{display:block;font-size:22px}
+.muted{color:var(--muted);font-size:13px}
+.row{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line);flex-wrap:wrap}.row:first-of-type{border-top:0}
+.row .t{flex:1;min-width:150px}.done .t{text-decoration:line-through;color:var(--muted)}
+.tag{font-size:11px;padding:2px 7px;border-radius:10px;background:var(--line);white-space:nowrap}
+.tag.urgent{background:var(--red);color:#fff}.tag.soon{background:var(--amb);color:#fff}
+button,select,input{font:inherit;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--text)}
+button.p{cursor:pointer;background:var(--acc);color:#fff;border-color:var(--acc)}button.g{cursor:pointer}
+.bar{height:10px;background:var(--line);border-radius:6px;overflow:hidden;margin:6px 0}.bar i{display:block;height:100%;background:var(--acc)}
+form{display:flex;flex-wrap:wrap;gap:6px}form input{flex:1;min-width:150px}
+.pts{font-weight:700;color:var(--acc)}.err{color:var(--red);margin:6px 0}.ok{color:var(--acc);margin:6px 0}
+.code{font:700 18px ui-monospace,monospace;letter-spacing:2px;background:var(--soft);padding:2px 8px;border-radius:6px}
+.tabs{display:flex;gap:6px;margin-bottom:8px}
+</style></head><body><div class="wrap" id="app"><div class="muted">Loading…</div></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+var URL_="https://dhefccthkkvhjymvcqxk.supabase.co";
+var KEY="sb_publishable_nd8Ti5hcx2KdZjkEsuboMg_9qt3tmEv";
+var sb=supabase.createClient(URL_,KEY);
+var st={user:null,me:null,biz:null,members:[],tasks:[],mode:"in",msg:"",err:"",sub:false};
+var URG={urgent:"Urgent",soon:"Soon",whenever:"When you can"};
+function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+function $(id){return document.getElementById(id)}
+function ft(ts){return ts?new Date(ts).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"}):""}
+function nm(id){var m=st.members.filter(function(x){return x.id==id})[0];return m?m.name:"Someone"}
+function say(e,m){st.err=e||"";st.msg=m||"";render()}
+async function loadAll(){
+ if(!st.user){st.me=null;return}
+ var r=await sb.from("members").select("*").eq("id",st.user.id).maybeSingle();
+ st.me=r.data||null;if(!st.me)return;
+ var b=await sb.from("businesses").select("*").eq("id",st.me.business_id).maybeSingle();st.biz=b.data;
+ var m=await sb.from("members").select("*");st.members=m.data||[];
+ await loadTasks();
+ if(!st.sub){st.sub=true;sb.channel("tasks").on("postgres_changes",{event:"*",schema:"public",table:"tasks"},refresh).subscribe();setInterval(refresh,20000)}
+}
+async function loadTasks(){var t=await sb.from("tasks").select("*").order("created_at");st.tasks=t.data||[]}
+async function refresh(){var a=document.activeElement;if(a&&(a.tagName=="INPUT"||a.tagName=="SELECT"))return;if(!st.me)return;await loadTasks();render()}
+async function auth(e){e.preventDefault();var f=e.target,em=f.email.value.trim(),pw=f.pw.value,r;
+ if(st.mode=="up"){r=await sb.auth.signUp({email:em,password:pw});if(r.error)return say(r.error.message);if(!r.data.session)return say("","Account created. Check your email to confirm it, then sign in.")}
+ else{r=await sb.auth.signInWithPassword({email:em,password:pw});if(r.error)return say(r.error.message)}
+ st.user=r.data.user||(r.data.session&&r.data.session.user);await loadAll();say()}
+async function outFn(){await sb.auth.signOut();st.user=null;st.me=null;st.biz=null;st.tasks=[];st.members=[];say()}
+async function mkBiz(e){e.preventDefault();var f=e.target,r=await sb.rpc("create_business",{biz_name:f.biz.value.trim(),my_name:f.nm.value.trim()});if(r.error)return say(r.error.message);await loadAll();say()}
+async function joinBiz(e){e.preventDefault();var f=e.target,r=await sb.rpc("join_business",{code:f.code.value.trim(),my_name:f.nm.value.trim()});if(r.error)return say(r.error.message);await loadAll();say()}
+async function upd(id,o){var r=await sb.from("tasks").update(o).eq("id",id);if(r.error)return say(r.error.message);await loadTasks();say()}
+function complete(id){upd(id,{status:"done",done_by:st.me.id,done_at:new Date().toISOString(),reason:null})}
+function block(id,why){if(why)upd(id,{status:"blocked",reason:why,done_by:st.me.id})}
+function reopen(id){upd(id,{status:"open",done_by:null,done_at:null,reason:null})}
+async function addTask(e,type){e.preventDefault();var f=e.target,v=f.title.value.trim();if(!v)return;
+ var r=await sb.from("tasks").insert({business_id:st.me.business_id,title:v,type:type,urgency:f.urg?f.urg.value:"whenever",assignee:f.who&&f.who.value?f.who.value:null,points:parseInt(f.pts.value)||5});
+ if(r.error)return say(r.error.message);f.reset();await loadTasks();say()}
+async function seed(){var C=["Clean bathrooms: mirrors, sinks, toilets, trash, check supplies","Clean and reset each bay","Turn off Trackman, projectors and computers","Pick up and reset putting green","Empty and take out all trash","Count cash drawer (drop any cash over $220)","Bar close: empty overflow jugs, cover keg spouts","Turn off lights and set alarm"],W=["Dust front desk","Wipe down furniture","Clean kegerator doors and drains","Vacuum turf","Dust keyboards, screens and TrackMan","Dust wall pads"],P=["Deep clean one bay’s hitting mat","Restock coasters and napkins","Wipe down the club rack","Organize the storage room"],b=st.me.business_id,rows=[];
+ C.forEach(function(x){rows.push({business_id:b,title:x,type:"routine",group_name:"Closing shift",points:5})});
+ W.forEach(function(x){rows.push({business_id:b,title:x,type:"routine",group_name:"Weekly",points:3})});
+ P.forEach(function(x){rows.push({business_id:b,title:x,type:"pool",points:8})});
+ var r=await sb.from("tasks").insert(rows);if(r.error)return say(r.error.message);await loadTasks();say()}
+async function resetRoutine(){if(!confirm("Clear all checklist check-offs for a new day?"))return;
+ var r=await sb.from("tasks").update({status:"open",done_by:null,done_at:null,reason:null}).eq("business_id",st.me.business_id).eq("type","routine");
+ if(r.error)return say(r.error.message);await loadTasks();say()}
+function setMode(m){st.mode=m;st.err="";st.msg="";render()}
+function rows(list,mgr,live){if(!list.length)return '<div class="muted">Nothing here yet.</div>';
+ return list.map(function(k){var d=k.status=="done",bl=k.status=="blocked",right="",act="";
+ if(d)right='<span class="muted">'+esc(nm(k.done_by))+' · '+ft(k.done_at)+'</span>';
+ else if(bl){right='<span class="tag urgent">Flagged: '+esc(k.reason)+'</span>';if(mgr)right+=' <button class="g" onclick="reopen(\''+k.id+'\')">Reopen</button>'}
+ else if(!mgr)act='<button class="p" onclick="complete(\''+k.id+'\')">Done +'+k.points+'</button>'+(live?' <select onchange="block(\''+k.id+'\',this.value)"><option value="">Can’t do it…</option><option>Missing supplies</option><option>Need help</option><option>Not sure how</option><option>Out of time</option></select>':'');
+ var sub=live?'<div class="muted">For: '+(k.assignee?esc(nm(k.assignee)):"Anyone")+' · '+k.points+' pts</div>':'';
+ return '<div class="row'+(d?' done':'')+'"><div class="t">'+esc(k.title)+sub+'</div>'+(live?'<span class="tag '+k.urgency+'">'+URG[k.urgency]+'</span>':'')+right+act+'</div>'}).join("")}
+function routine(g,mgr){var l=st.tasks.filter(function(k){return k.type=="routine"&&k.group_name==g});if(!l.length)return"";var n=l.filter(function(k){return k.status=="done"}).length;
+ return '<div class="card"><h2>'+esc(g)+' checklist <span class="muted">'+n+' of '+l.length+' done</span></h2><div class="bar"><i style="width:'+(100*n/l.length)+'%"></i></div>'+rows(l,mgr,false)+'</div>'}
+function points(id){return st.tasks.filter(function(k){return k.status=="done"&&k.done_by==id}).reduce(function(a,k){return a+k.points},0)}
+function authView(){return '<div class="top"><div><h1>ShiftBoard</h1><div class="muted">Tasks that get done when the boss isn’t there</div></div></div><div class="card"><div class="tabs"><button class="'+(st.mode=="in"?"p":"g")+'" onclick="setMode(\'in\')">Sign in</button><button class="'+(st.mode=="up"?"p":"g")+'" onclick="setMode(\'up\')">Create account</button></div><form onsubmit="auth(event)"><input name="email" type="email" placeholder="Email" required><input name="pw" type="password" placeholder="Password (6+ characters)" minlength="6" required><button class="p">'+(st.mode=="in"?"Sign in":"Create account")+'</button></form></div>'}
+function onboard(){return '<div class="top"><h1>Welcome</h1><button class="g" onclick="outFn()">Sign out</button></div><div class="card"><h2>Start a business (managers)</h2><form onsubmit="mkBiz(event)"><input name="biz" placeholder="Business name" required><input name="nm" placeholder="Your name" required><button class="p">Create</button></form></div><div class="card"><h2>Join a business (employees)</h2><form onsubmit="joinBiz(event)"><input name="code" placeholder="Join code from your manager" required><input name="nm" placeholder="Your name" required><button class="p">Join</button></form></div>'}
+function manager(){var live=st.tasks.filter(function(k){return k.type=="live"}),pool=st.tasks.filter(function(k){return k.type=="pool"&&k.status=="open"}),h="";
+ var open=live.filter(function(k){return k.status=="open"}).length,dn=st.tasks.filter(function(k){return k.status=="done"}).length,fl=st.tasks.filter(function(k){return k.status=="blocked"}).length;
+ h+='<div class="card"><h2>Live view</h2><div class="grid"><div class="stat"><b>'+open+'</b>Open live tasks</div><div class="stat"><b>'+dn+'</b>Completed</div><div class="stat"><b>'+fl+'</b>Flagged</div></div><div class="muted" style="margin-top:8px">Employees join with code <span class="code">'+esc(st.biz.join_code)+'</span></div></div>';
+ h+='<div class="card"><h2>Send a task from anywhere</h2><form onsubmit="addTask(event,\'live\')"><input name="title" placeholder="What needs to be done?" required><select name="who"><option value="">Anyone</option>'+st.members.map(function(m){return '<option value="'+m.id+'">'+esc(m.name)+'</option>'}).join("")+'</select><select name="urg"><option value="whenever">When you can</option><option value="soon">Soon</option><option value="urgent">Urgent</option></select><input name="pts" type="number" value="10" style="max-width:80px;min-width:70px"><button class="p">Send</button></form></div>';
+ h+='<div class="card"><h2>Live tasks</h2>'+rows(live.slice().reverse(),true,true)+'</div>'+routine("Closing shift",true)+routine("Weekly",true);
+ if(!st.tasks.some(function(k){return k.type=="routine"}))h+='<div class="card"><h2>Get started</h2><div class="muted">Load the Ohio Golf Club checklists and starter “what’s next” jobs. You can edit them later.</div><p><button class="p" onclick="seed()">Load starter checklists</button></p></div>';
+ else h+='<p><button class="g" onclick="resetRoutine()">Start a new day (clear checklists)</button></p>';
+ h+='<div class="card"><h2>“What’s next” pool</h2>'+pool.map(function(k){return '<div class="row"><div class="t">'+esc(k.title)+'</div><span class="muted">'+k.points+' pts</span></div>'}).join("")+'<form style="margin-top:8px" onsubmit="addTask(event,\'pool\')"><input name="title" placeholder="Add a slow-shift job" required><input name="pts" type="number" value="5" style="max-width:80px;min-width:70px"><button class="p">Add</button></form></div>';
+ h+='<div class="card"><h2>Leaderboard</h2>'+st.members.slice().sort(function(a,b){return points(b.id)-points(a.id)}).map(function(m){return '<div class="row"><div class="t">'+esc(m.name)+' <span class="muted">'+m.role+'</span></div><span class="pts">'+points(m.id)+' pts</span></div>'}).join("")+'</div>';return h}
+function employee(){var live=st.tasks.filter(function(k){return k.type=="live"&&(!k.assignee||k.assignee==st.me.id)}),pool=st.tasks.filter(function(k){return k.type=="pool"&&k.status=="open"});
+ return '<div class="card"><div class="top" style="margin:0"><div>Your points</div><div class="pts" style="font-size:22px">'+points(st.me.id)+'</div></div></div><div class="card"><h2>From your manager</h2>'+rows(live.slice().reverse(),false,true)+'</div>'+routine("Closing shift",false)+routine("Weekly",false)+'<div class="card"><h2>Finished? Pick what’s next</h2>'+(pool.length?pool.map(function(k){return '<div class="row"><div class="t">'+esc(k.title)+'</div><button class="p" onclick="complete(\''+k.id+'\')">Done +'+k.points+'</button></div>'}).join(""):'<div class="muted">The pool is empty. Nice work.</div>')+'</div>'}
+function render(){var h,a=$("app");
+ if(!st.user)h=authView();else if(!st.me)h=onboard();
+ else h='<div class="top"><div><h1>'+esc(st.biz?st.biz.name:"")+'</h1><div class="muted">'+esc(st.me.name)+' · '+st.me.role+'</div></div><button class="g" onclick="outFn()">Sign out</button></div>'+(st.me.role=="manager"?manager():employee());
+ if(st.err)h+='<div class="err">'+esc(st.err)+'</div>';if(st.msg)h+='<div class="ok">'+esc(st.msg)+'</div>';a.innerHTML=h}
+sb.auth.getSession().then(async function(r){st.user=r.data.session?r.data.session.user:null;await loadAll();render()});
+</script></body></html>
